@@ -87,15 +87,15 @@ def create_empty_dataset(
         }
     # for camera in args.cameraDepthNames:
     #     features[f"observation.depths.{camera}"] = {
-    #         # "dtype": mode,
-    #         # "shape": (1, 480, 640),
-    #         # "names": [
-    #         #     "channels",
-    #         #     "height",
-    #         #     "width",
-    #         # ],
-    #         "dtype": "uint16",
-    #         "shape": (480, 640)
+    #         "dtype": "image",
+    #         "shape": (1, 480, 640),
+    #         "names": [
+    #             "channels",
+    #             "height",
+    #             "width",
+    #         ],
+    #         # "dtype": "uint16",
+    #         # "shape": (480, 640)
     #     }
     if args.useCameraPointCloud:
         for camera in args.cameraPointCloudNames:
@@ -179,18 +179,35 @@ def populate_dataset(
 
             for i in range(num_frames):
                 frame = {
-                    # 'task': task,
+                    'task': task,  
                     "observation.state": states[i],
                     "action": actions[i],
                 }
                 for camera, color in colors.items():
                     frame[f"observation.images.{camera}"] = color[i]
+                    
                 # for camera, depth in depths.items():
-                #     frame[f"observation.depths.{camera}"] = depth[i]
+                #     # 获取当前帧深度图 (480, 640)
+                #     depth_frame = depth[i]
+
+                #     # --- 修改开始 ---
+                #     # 确保是 uint16
+                #     depth_frame = depth_frame.astype(np.uint16)
+
+                #     # 增加通道维度：变为 (480, 640, 1)
+                #     # LeRobot 的校验器接受 (C, H, W) 或 (H, W, C)，只要是 3 维即可
+                #     if depth_frame.ndim == 2:
+                #         depth_frame = depth_frame[..., None]
+                #     # --- 修改结束 ---
+
+                #     frame[f"observation.depths.{camera}"] = depth_frame
+                    
                 if args.useCameraPointCloud:
                     for camera, pointcloud in pointclouds.items():
                         frame[f"observation.pointClouds.{camera}"] = pointcloud[i]
-                dataset.add_frame(frame, task)
+                
+                dataset.add_frame(frame)
+                
                 frame = None
 
             dataset.save_episode()
@@ -274,6 +291,8 @@ def get_arguments():
                         default=[], required=False)
     parser.add_argument('--liftMotorNames', action='store', type=str, help='liftMotorNames',
                         default=[], required=False)
+    
+    parser.add_argument('--push_to_hub', action='store_true', help='Upload dataset to Hugging Face Hub')
     args = parser.parse_args()
 
     with open(f'../config/{args.type}_data_params.yaml', 'r') as file:
@@ -284,7 +303,7 @@ def get_arguments():
         args.armJointStateNames = yaml_data['dataInfo']['arm']['jointState']['names']
         args.armJointStateDims = [7 for _ in range(len(args.armJointStateNames))]
         args.armEndPoseNames = yaml_data['dataInfo']['arm']['endPose']['names']
-        args.armEndPoseDims = [7 for _ in range(len(args.armEndPoseNames))]
+        args.armEndPoseDims = [6 for _ in range(len(args.armEndPoseNames))]
         args.localizationPoseNames = yaml_data['dataInfo']['localization']['pose']['names']
         args.gripperEncoderNames = yaml_data['dataInfo']['gripper']['encoder']['names']
         args.imu9AxisNames = yaml_data['dataInfo']['imu']['9axis']['names']
@@ -297,7 +316,7 @@ def get_arguments():
 
 def main():
     args = get_arguments()
-    process(args)
+    process(args, push_to_hub=args.push_to_hub)
 
 
 if __name__ == "__main__":
